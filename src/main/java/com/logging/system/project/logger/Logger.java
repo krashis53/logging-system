@@ -1,20 +1,23 @@
 package com.logging.system.project.logger;
 
 import com.logging.system.project.appender.ConsoleAppender;
-import com.logging.system.project.appender.FileAppender;
 import com.logging.system.project.appender.LogAppender;
+import com.logging.system.project.config.LoggerConfig;
 import com.logging.system.project.formatter.LogFormatter;
 import com.logging.system.project.formatter.PlainTextFormatter;
 import com.logging.system.project.models.LogLevel;
 import com.logging.system.project.models.LogMessage;
 import com.logging.system.project.processor.*;
 
+import java.util.function.Supplier;
+
 public class Logger {
     private static volatile Logger instance;
     private volatile LogLevel minLevel;
-    private final LogProcessor chainHead;
+    private volatile LogProcessor chainHead;
 
-    private Logger(){
+    private Logger(LoggerConfig config){
+        /*
         LogFormatter logFormatter = new PlainTextFormatter();
         LogAppender consoleAppender = new ConsoleAppender(logFormatter);
         LogAppender fileAppender = new FileAppender("application.log", logFormatter);
@@ -39,6 +42,9 @@ public class Logger {
                 .setNextProcessor(fatal);
 
         this.chainHead = debug;
+         */
+
+        applyConfig(config);
     }
 
     public void setMinLevel(LogLevel level){
@@ -56,12 +62,69 @@ public class Logger {
         if(instance == null){
             synchronized(Logger.class) {
                 if(instance == null){
-                    instance = new Logger();
+                    instance = new Logger(defaultConfig());
                 }
             }
         }
 
         return instance;
+    }
+
+    /**
+     * Call at application startup (or later to swap config at runtime)
+     */
+    public synchronized void configure(LoggerConfig config) {
+        if(config== null){
+            throw new IllegalArgumentException("LoggerConfig cannot be null");
+        }
+        applyConfig(config);
+    }
+
+    public void applyConfig(LoggerConfig config) {
+        this.minLevel= config.getMinLevel();
+        this.chainHead= buildChain(config);
+    }
+
+    private LogProcessor buildChain(LoggerConfig config) {
+        LogProcessor debug= new DebugLogProcessor(LogLevel.DEBUG);
+        LogProcessor info= new InfoLogProcessor(LogLevel.INFO);
+        LogProcessor warn= new WarnLogProcessor(LogLevel.WARN);
+        LogProcessor error= new ErrorLogProcessor(LogLevel.ERROR);
+        LogProcessor fatal= new FatalLogProcessor(LogLevel.FATAL);
+
+        attachAppenders(debug, LogLevel.DEBUG, config);
+        attachAppenders(info, LogLevel.INFO, config);
+        attachAppenders(warn, LogLevel.WARN, config);
+        attachAppenders(error, LogLevel.ERROR, config);
+        attachAppenders(fatal, LogLevel.FATAL, config);
+
+        debug.setNextProcessor(info)
+                .setNextProcessor(warn)
+                .setNextProcessor(error)
+                .setNextProcessor(fatal);
+
+        return debug;
+    }
+
+    private void attachAppenders(LogProcessor processor, LogLevel level, LoggerConfig config) {
+        for(LogAppender appender : config.getAppendersFor(level)) {
+            processor.addAppender(appender);
+        }
+    }
+
+    private static LoggerConfig defaultConfig() {
+        LogFormatter formatter = new PlainTextFormatter();
+        return new LoggerConfig.Builder()
+                .minLevel(LogLevel.INFO)
+                .addAppenderFromLevel(LogLevel.INFO, new ConsoleAppender(formatter))
+                .build();
+    }
+
+    public void log(LogLevel level, Supplier<String> messageSupplier) {
+        if(level.getSeverity() < minLevel.getSeverity()){
+            return;
+        }
+        chainHead.process(new LogMessage(level, messageSupplier.get()));
     }
 
     public void debug(String message){

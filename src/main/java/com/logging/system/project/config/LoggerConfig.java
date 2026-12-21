@@ -9,7 +9,7 @@ public class LoggerConfig {
     private final LogLevel minLevel;
     private final Map<LogLevel, List<LogAppender>> appendersByLevel;
 
-    private LoggerConfig(Builder builder) {
+    public LoggerConfig(Builder builder) {
         this.minLevel = builder.minLevel;
 
         Map<LogLevel, List<LogAppender>> copy = new EnumMap<>(LogLevel.class);
